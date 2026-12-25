@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>路书</title><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="路书"><meta name="theme-color" content="#07303f"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><style>body{margin:0;background:#07303f;color:#eaf4f8;font:17px/1.5 -apple-system,"PingFang SC",sans-serif}main{max-width:22rem;margin:0 auto;padding:30vh 24px 0}h1{font-size:24px;margin:0 0 16px}label{display:block;margin-bottom:6px}input,button{box-sizing:border-box;width:100%;min-height:48px;border-radius:10px;border:0;font:inherit;padding:0 14px}button{margin-top:12px;background:#86d2f3;color:#07303f;font-weight:700}[hidden]{display:none}</style></head><body><main><h1>路书</h1><form id="f" hidden><label for="p">密码</label><input id="p" autocapitalize="off" autocorrect="off" autocomplete="current-password" spellcheck="false"><button>打开</button></form><p id="m" role="status">正在打开…</p></main><script>
+(async function(){
+  var DATA='data.json',KEY='rb-pass',form=document.getElementById('f'),box=document.getElementById('p'),msg=document.getElementById('m');
+  function say(t){msg.textContent=t}
+  function bytes(s){return Uint8Array.from(atob(s),function(x){return x.charCodeAt(0)})}
+  async function open(d,pass){
+    var raw=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
+    var key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:bytes(d.salt),iterations:d.iter},raw,{name:'AES-GCM',length:256},false,['decrypt']);
+    return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(d.iv)},key,bytes(d.body)));
+  }
+  async function fresh(){
+    var r=await fetch(DATA+'?t='+Date.now(),{cache:'no-store'});
+    if(!r.ok)throw new Error(r.status);
+    return r;
+  }
+  async function keep(r){var s=await caches.open('rb-data');await s.put(DATA,r)}
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
+  var data;
+  try{
+    var hit=await caches.match(DATA,{cacheName:'rb-data'});
+    if(!hit){hit=await fresh();await keep(hit.clone())}
+    data=await hit.json();
+  }catch(e){say('第一次打开要联网，请连上网络后重新打开。');return}
+  async function enter(pass){
+    var page=await open(data,pass);
+    try{localStorage.setItem(KEY,pass)}catch(e){}
+    document.open();document.write(page);document.close();
+    var busy=false;
+    async function check(){
+      if(busy||document.getElementById('rb-new'))return;
+      busy=true;
+      try{
+        var r=await fresh(),copy=r.clone(),d=await r.json();
+        if(d.iv!==data.iv){
+          await open(d,pass);
+          await keep(copy);
+          var b=document.createElement('button');
+          b.id='rb-new';b.textContent='路书已更新，点这里刷新';
+          b.style.cssText='position:fixed;z-index:9;left:16px;right:16px;bottom:calc(5rem + env(safe-area-inset-bottom));min-height:48px;border:0;border-radius:10px;background:#ffe9c4;color:#7a3a00;font:600 16px system-ui';
+          b.onclick=function(){location.reload()};
+          document.body.appendChild(b);
+        }
+      }catch(e){}
+      busy=false;
+    }
+    check();
+    document.addEventListener('visibilitychange',function(){if(!document.hidden)check()});
+  }
+  var saved='';try{saved=localStorage.getItem(KEY)||''}catch(e){}
+  // The key may travel in the link fragment, which browsers never send to the server.
+  var given=(location.hash.match(/^#k=([a-z0-9]+)$/)||[])[1];
+  for(var p of [given,saved]){if(p){try{await enter(p);return}catch(e){}}}
+  form.hidden=false;say('');
+  form.onsubmit=async function(e){
+    e.preventDefault();say('正在打开…');
+    try{await enter(box.value.toLowerCase().replace(/[^a-z0-9]/g,''))}catch(x){say('密码不对，再试一次。')}
+  };
+})();</script></body></html>
